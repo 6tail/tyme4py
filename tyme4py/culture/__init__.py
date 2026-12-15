@@ -110,6 +110,16 @@ class Direction(LoopTyme):
     def next(self, n: int) -> Direction:
         return Direction(self.next_index(n))
 
+    @staticmethod
+    def month_jupiter(month: SixtyCycle) -> Direction:
+        n: int = [7, -1, 1, 3][month.get_earth_branch().next(-2).get_index() % 4]
+        return month.get_heaven_stem().get_direction() if n == -1 else Direction(n)
+
+    @staticmethod
+    def day_jupiter(year_jupiter: Direction, day: SixtyCycle) -> Direction:
+        index: int = day.get_index()
+        return Element(index // 12).get_direction() if index % 12 < 6 else year_jupiter
+
     def get_land(self) -> Land:
         """
         :return: 九野
@@ -379,7 +389,7 @@ class Phase(LoopTyme):
         if isinstance(index_or_name, int):
             m = LunarMonth.from_ym(lunar_year, lunar_month).next(index_or_name // self.get_size())
             self._lunar_year = m.get_year()
-            self._lunar_month = m.get_month_with_leap()
+            self._lunar_month = m.get_month_value()
         else:
             self._lunar_year = lunar_year
             self._lunar_month = lunar_month
@@ -402,7 +412,7 @@ class Phase(LoopTyme):
         m = LunarMonth.from_ym(self._lunar_year, self._lunar_month)
         if i != 0:
             m = m.next(i)
-        return Phase(m.get_year(), m.get_month_with_leap(), self.next_index(n))
+        return Phase(m.get_year(), m.get_month_value(), self.next_index(n))
 
     def _get_start_solar_time(self) -> SolarTime:
         from tyme4py.jd import JulianDay

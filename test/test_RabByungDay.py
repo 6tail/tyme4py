@@ -95,3 +95,8 @@ class TestRabByungDay(unittest.TestCase):
         solar_day = SolarDay.from_ymd(2025, 4, 25)
         rab_day = RabByungDay.from_solar_day(solar_day)
         self.assertEqual('第十七饶迥木蛇年二月廿七', str(rab_day))
+
+    def test9(self):
+        d: RabByungDay = RabByungDay.from_ymd(2000, 5, 10)
+        self.assertEqual('初十', d.get_name())
+        self.assertEqual(d.get_solar_day().get_week().__str__(), d.get_week().__str__())

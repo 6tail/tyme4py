@@ -44,3 +44,17 @@ class TestSolarMonth(unittest.TestCase):
         assert m.next(-10).__str__() == '2022年12月'
         assert m.next(24).__str__() == '2025年10月'
         assert m.next(-24).__str__() == '2021年10月'
+
+    def test5(self):
+        m = SolarMonth(2024, 2)
+        days = m.get_days()
+        assert len(days) == 29
+        assert days[0].__str__() == '2024年2月1日'
+        assert days[-1].__str__() == '2024年2月29日'
+        assert len(SolarMonth(2023, 2).get_days()) == 28
+        assert len(SolarMonth(2024, 1).get_days()) == 31
+        days = SolarMonth(1582, 10).get_days()
+        assert len(days) == 21
+        assert days[0].__str__() == '1582年10月1日'
+        assert days[4].__str__() == '1582年10月15日'
+        assert days[-1].__str__() == '1582年10月31日'

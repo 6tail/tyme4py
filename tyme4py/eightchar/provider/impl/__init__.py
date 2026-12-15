@@ -10,6 +10,7 @@ if TYPE_CHECKING:
     from tyme4py.eightchar import EightChar, ChildLimitInfo
     from tyme4py.lunar import LunarHour
     from tyme4py.solar import SolarTime, SolarTerm, SolarMonth
+    from tyme4py.unit import SecondUnit
 
 
 class DefaultEightCharProvider(EightCharProvider):
@@ -82,20 +83,6 @@ class DefaultChildLimitProvider(AbstractChildLimitProvider):
         return AbstractChildLimitProvider.next(birth_time, year, month, day, hour, minute, 0)
 
 
-class China95ChildLimitProvider(AbstractChildLimitProvider):
-    """元亨利贞的童限计算"""
-
-    def get_info(self, birth_time: SolarTime, term: SolarTerm) -> ChildLimitInfo:
-        # 出生时刻和节令时刻相差的分钟数
-        minutes: int = int(abs(term.get_julian_day().get_solar_time().subtract(birth_time)) / 60)
-        year: int = minutes // 4320
-        minutes %= 4320
-        month: int = minutes // 360
-        minutes %= 360
-        day: int = minutes // 12
-        return AbstractChildLimitProvider.next(birth_time, year, month, day, 0, 0, 0)
-
-
 class LunarSect1ChildLimitProvider(AbstractChildLimitProvider):
     """Lunar的流派1童限计算（按天数和时辰数计算，3天1年，1天4个月，1时辰10天）"""
 
@@ -128,7 +115,8 @@ class LunarSect1ChildLimitProvider(AbstractChildLimitProvider):
 class LunarSect2ChildLimitProvider(AbstractChildLimitProvider):
     """Lunar的流派2童限计算（按分钟数计算）"""
 
-    def get_info(self, birth_time: SolarTime, term: SolarTerm) -> ChildLimitInfo:
+    def compute(self, birth_time: SolarTime, term: SolarTerm) -> SecondUnit:
+        from tyme4py.unit import _SecondUnit
         # 出生时刻和节令时刻相差的分钟数
         minutes: int = int(abs(term.get_julian_day().get_solar_time().subtract(birth_time)) / 60)
         year: int = int(minutes / 4320)
@@ -138,4 +126,16 @@ class LunarSect2ChildLimitProvider(AbstractChildLimitProvider):
         day: int = int(minutes / 12)
         minutes %= 12
         hour: int = minutes * 2
-        return AbstractChildLimitProvider.next(birth_time, year, month, day, hour, 0, 0)
+        return _SecondUnit(year, month, day, hour, 0, 0)
+
+    def get_info(self, birth_time: SolarTime, term: SolarTerm) -> ChildLimitInfo:
+        t: SecondUnit = self.compute(birth_time, term)
+        return AbstractChildLimitProvider.next(birth_time, t.get_year(), t.get_month(), t.get_day(), t.get_hour(), 0, 0)
+
+
+class China95ChildLimitProvider(LunarSect2ChildLimitProvider):
+    """元亨利贞的童限计算"""
+
+    def get_info(self, birth_time: SolarTime, term: SolarTerm) -> ChildLimitInfo:
+        t: SecondUnit = self.compute(birth_time, term)
+        return AbstractChildLimitProvider.next(birth_time, t.get_year(), t.get_month(), t.get_day(), 0, 0, 0)

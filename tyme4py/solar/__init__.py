@@ -4,7 +4,7 @@ from __future__ import annotations
 from math import floor, ceil
 from typing import TYPE_CHECKING, Union, List
 
-from tyme4py import LoopTyme, AbstractCultureDay
+from tyme4py import LoopTyme, AbstractCulture, AbstractCultureDay
 from tyme4py.culture import Week, Constellation, PhaseDay, Phase
 from tyme4py.culture.dog import DogDay, Dog
 from tyme4py.culture.nine import NineDay, Nine
@@ -13,7 +13,7 @@ from tyme4py.culture.plumrain import PlumRainDay, PlumRain
 from tyme4py.culture.star.nine import NineStar
 from tyme4py.enums import HideHeavenStemType
 from tyme4py.event import Event
-from tyme4py.unit import YearUnit, MonthUnit, WeekUnit, DayUnit, SecondUnit
+from tyme4py.unit import YearUnit, SecondUnit, WeekUnit, AbstractYear, AbstractMonth, AbstractWeek, AbstractDay
 from tyme4py.util import ShouXingUtil
 from tyme4py.jd import JulianDay
 from tyme4py.festival import SolarFestival
@@ -104,7 +104,7 @@ class SolarTermDay(AbstractCultureDay):
         return self.get_culture()
 
 
-class SolarYear(YearUnit):
+class SolarYear(AbstractYear):
     """公历年"""
 
     def __init__(self, year: int):
@@ -113,8 +113,7 @@ class SolarYear(YearUnit):
 
     @staticmethod
     def validate(year: int) -> None:
-        if year < 1 or year > 9999:
-            raise ValueError(f'illegal solar year: {year}')
+        AbstractCulture.validate_range(year, 1, 9999, 'solar year')
 
     @classmethod
     def from_year(cls, year: int) -> SolarYear:
@@ -129,9 +128,6 @@ class SolarYear(YearUnit):
         if self._year < 1600:
             return self._year % 4 == 0
         return (self._year % 4 == 0 and self._year % 100 != 0) or (self._year % 400 == 0)
-
-    def get_name(self) -> str:
-        return f"{self._year}年"
 
     def next(self, n: int) -> SolarYear:
         return SolarYear.from_year(self._year + n)
@@ -156,8 +152,7 @@ class SolarHalfYear(YearUnit):
 
     @staticmethod
     def validate(year: int, index: int) -> None:
-        if index < 0 or index > 1:
-            raise ValueError(f'illegal solar half year index: {index}')
+        AbstractCulture.validate_range(index, 0, 1, 'solar half year index')
         SolarYear.validate(year)
 
     def __init__(self, year: int, index: int):
@@ -200,8 +195,7 @@ class SolarSeason(YearUnit):
 
     @staticmethod
     def validate(year: int, index: int) -> None:
-        if index < 0 or index > 3:
-            raise ValueError(f'illegal solar season index: {index}')
+        AbstractCulture.validate_range(index, 0, 3, 'solar season index')
         SolarYear.validate(year)
 
     def __init__(self, year: int, index: int):
@@ -234,7 +228,7 @@ class SolarSeason(YearUnit):
         return [SolarMonth.from_ym(y, self._index * 3 + i) for i in range(1, 4)]
 
 
-class SolarMonth(MonthUnit):
+class SolarMonth(AbstractMonth):
     """公历月"""
     NAMES: List[str] = ['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月', '9月', '10月', '11月', '12月']
     _DAYS: List[int] = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
@@ -242,8 +236,7 @@ class SolarMonth(MonthUnit):
 
     @staticmethod
     def validate(year: int, month: int) -> None:
-        if month < 1 or month > 12:
-            raise ValueError(f'illegal solar month: {month}')
+        AbstractCulture.validate_range(month, 1, 12, 'solar month')
         SolarYear.validate(year)
 
     def __init__(self, year: int, month: int):
@@ -263,6 +256,9 @@ class SolarMonth(MonthUnit):
         :return: 公历年
         """
         return SolarYear.from_year(self._year)
+
+    def get_abstract_year(self) -> AbstractYear:
+        return self.get_solar_year()
 
     def get_day_count(self) -> int:
         """
@@ -290,19 +286,8 @@ class SolarMonth(MonthUnit):
         """
         return SolarSeason(self._year, int(self.get_index_in_year() / 3))
 
-    def get_week_count(self, start: int) -> int:
-        """
-        当月有几周
-        :param start:起始星期，1234560分别代表星期一至星期天
-        :return:周数
-        """
-        return ceil((self.index_of(SolarDay(self._year, self._month, 1).get_week().get_index() - start, 7) + self.get_day_count()) / 7)
-
     def get_name(self) -> str:
         return self.NAMES[self.get_index_in_year()]
-
-    def __str__(self) -> str:
-        return f'{self.get_solar_year()}{self.get_name()}'
 
     def next(self, n: int) -> SolarMonth:
         i: int = self._month - 1 + n
@@ -325,7 +310,13 @@ class SolarMonth(MonthUnit):
         :return: 公历日 SolarDay 的列表，从1日开始
         """
         l: List[SolarDay] = []
-        for i in range(1, self.get_day_count()):
+        if self._year == 1582 and self._month == 10:
+            for i in range(1, 5):
+                l.append(SolarDay(self._year, self._month, i))
+            for i in range(15, 32):
+                l.append(SolarDay(self._year, self._month, i))
+            return l
+        for i in range(1, self.get_day_count() + 1):
             l.append(SolarDay(self._year, self._month, i))
         return l
 
@@ -337,7 +328,7 @@ class SolarMonth(MonthUnit):
         return SolarDay.from_ymd(self._year, self._month, 1)
 
 
-class SolarWeek(WeekUnit):
+class SolarWeek(AbstractWeek):
     """公历周"""
 
     @staticmethod
@@ -367,6 +358,9 @@ class SolarWeek(WeekUnit):
         """
         return SolarMonth.from_ym(self._year, self._month)
 
+    def get_abstract_month(self) -> AbstractMonth:
+        return self.get_solar_month()
+
     def get_index_in_year(self) -> int:
         """
         位于当年的索引
@@ -385,27 +379,9 @@ class SolarWeek(WeekUnit):
     def get_name(self) -> str:
         return self.NAMES[self._index]
 
-    def __str__(self) -> str:
-        return f'{self.get_solar_month()}{self.get_name()}'
-
     def next(self, n: int) -> SolarWeek:
-        d: int = self._index + n
-        m: SolarMonth = self.get_solar_month()
-        if n > 0:
-            week_count: int = m.get_week_count(self._start)
-            while d >= week_count:
-                d -= week_count
-                m = m.next(1)
-                if m.get_first_day().get_week().get_index() != self._start:
-                    d += 1
-                week_count = m.get_week_count(self._start)
-        elif n < 0:
-            while d < 0:
-                if m.get_first_day().get_week().get_index() != self._start:
-                    d -= 1
-                m = m.next(-1)
-                d += m.get_week_count(self._start)
-        return SolarWeek(m.get_year(), m.get_month(), d, self._start)
+        w: AbstractWeek = super().next(n)
+        return SolarWeek(w.get_year(), w.get_month(), w.get_index(), self._start)
 
     def get_first_day(self) -> SolarDay:
         """
@@ -430,8 +406,11 @@ class SolarWeek(WeekUnit):
     def __eq__(self, o: SolarWeek) -> bool:
         return o and o.get_first_day() == self.get_first_day()
 
+    def __hash__(self) -> int:
+        return hash(self.get_first_day())
 
-class SolarDay(DayUnit):
+
+class SolarDay(AbstractDay):
     """
     公历日
     """
@@ -484,29 +463,6 @@ class SolarDay(DayUnit):
     def next(self, n: int) -> SolarDay:
         return self.get_julian_day().next(n).get_solar_day()
 
-    def is_before(self, target: SolarDay) -> bool:
-        """
-        是否在指定公历日之前
-        :param target: 公历日
-        :return: true/false
-        """
-        y: int = target.get_year()
-        if self._year != y:
-            return self._year < y
-        m: int = target.get_month()
-        return self._month < m if self._month != m else self._day < target.get_day()
-
-    def is_after(self, target: SolarDay) -> bool:
-        """
-        是否在指定公历日之后
-        :param target: 公历日
-        :return: true/false
-        """
-        y: int = target.get_year()
-        if self._year != y:
-            return self._year > y
-        m: int = target.get_month()
-        return self._month > m if self._month != m else self._day > target.get_day()
 
     def get_term(self) -> SolarTerm:
         """
@@ -675,7 +631,7 @@ class SolarDay(DayUnit):
         while days < 0:
             m = m.next(-1)
             days += m.get_day_count()
-        return LunarDay(m.get_year(), m.get_month_with_leap(), days + 1)
+        return LunarDay(m.get_year(), m.get_month_value(), days + 1)
 
     def get_sixty_cycle_day(self) -> SixtyCycleDay:
         from tyme4py.sixtycycle import SixtyCycleDay
@@ -705,7 +661,7 @@ class SolarDay(DayUnit):
         :return: 月相第几天
         """
         month = self.get_lunar_day().get_lunar_month().next(1)
-        p = Phase.from_index(month.get_year(), month.get_month_with_leap(), 0)
+        p = Phase.from_index(month.get_year(), month.get_month_value(), 0)
         d = p.get_solar_day()
         while d.is_after(self):
             p = p.next(-1)
@@ -795,56 +751,11 @@ class SolarTime(SecondUnit):
         """
         if n == 0:
             return SolarTime(self._year, self._month, self._day, self._hour, self._minute, self._second)
-        ts: int = self._second + n
-        tm: int = self._minute + floor(ts / 60)
-        ts %= 60
-        if ts < 0:
-            ts += 60
-            tm -= 1
-        th: int = self._hour + int(tm / 60)
-        tm %= 60
-        if tm < 0:
-            tm += 60
-            th -= 1
-        td: int = int(th / 24)
-        th %= 24
-        if th < 0:
-            th += 24
-            td -= 1
-        d: SolarDay = self.get_solar_day().next(td)
-        return SolarTime(d.get_year(), d.get_month(), d.get_day(), th, tm, ts)
+        t: int = self.get_seconds_in_day() + n
+        s: int = t % 86400
+        d: SolarDay = self.get_solar_day().next(t // 86400)
+        return SolarTime(d.get_year(), d.get_month(), d.get_day(), s // 3600, s % 3600 // 60, s % 60)
 
-    def is_before(self, target: SolarTime) -> bool:
-        """
-        是否在指定公历时刻之前
-        :param target: 公历时刻
-        :return: true/false
-        """
-        a_day: SolarDay = self.get_solar_day()
-        b_day: SolarDay = target.get_solar_day()
-        if a_day != b_day:
-            return a_day.is_before(b_day)
-        h: int = target.get_hour()
-        if self._hour != h:
-            return self._hour < h
-        m: int = target.get_minute()
-        return self._minute < m if self._minute != m else self._second < target.get_second()
-
-    def is_after(self, target: SolarTime) -> bool:
-        """
-        是否在指定公历时刻之后
-        :param target: 公历时刻
-        :return: true/false
-        """
-        a_day: SolarDay = self.get_solar_day()
-        b_day: SolarDay = target.get_solar_day()
-        if a_day != b_day:
-            return a_day.is_after(b_day)
-        h: int = target.get_hour()
-        if self._hour != h:
-            return self._hour > h
-        m: int = target.get_minute()
-        return self._minute > m if self._minute != m else self._second > target.get_second()
 
     def get_term(self) -> SolarTerm:
         """
@@ -879,15 +790,7 @@ class SolarTime(SecondUnit):
         :param target: 公历时刻
         :return: 秒数
         """
-        days: int = self.get_solar_day().subtract(target.get_solar_day())
-        cs: int = self._hour * 3600 + self._minute * 60 + self._second
-        ts: int = target.get_hour() * 3600 + target.get_minute() * 60 + target.get_second()
-        seconds: int = cs - ts
-        if seconds < 0:
-            seconds += 86400
-            days -= 1
-        seconds += days * 86400
-        return seconds
+        return self.get_solar_day().subtract(target.get_solar_day()) * 86400 + self.get_seconds_in_day() - target.get_seconds_in_day()
 
     def get_lunar_hour(self) -> LunarHour:
         """
@@ -912,7 +815,7 @@ class SolarTime(SecondUnit):
         :return: 月相 Phase
         """
         month = self.get_lunar_hour().get_lunar_day().get_lunar_month().next(1)
-        p = Phase.from_index(month.get_year(), month.get_month_with_leap(), 0)
+        p = Phase.from_index(month.get_year(), month.get_month_value(), 0)
         while p.get_solar_time().is_after(self):
             p = p.next(-1)
         return p

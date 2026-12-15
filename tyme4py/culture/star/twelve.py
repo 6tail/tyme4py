@@ -1,10 +1,13 @@
 # -*- coding:utf-8 -*-
 from __future__ import annotations
 
-from typing import List, Union
+from typing import TYPE_CHECKING, List, Union
 
 from tyme4py import LoopTyme
 from tyme4py.culture import Luck
+
+if TYPE_CHECKING:
+    from tyme4py.sixtycycle import SixtyCycle
 
 
 class TwelveStar(LoopTyme):
@@ -22,6 +25,18 @@ class TwelveStar(LoopTyme):
     @classmethod
     def from_index(cls, index: int) -> TwelveStar:
         return cls(index)
+
+    @classmethod
+    def from_sixty_cycle(cls, parent: SixtyCycle, base: SixtyCycle) -> TwelveStar:
+        return cls(base.get_earth_branch().get_index() + (8 - parent.get_earth_branch().get_index() % 6) * 2)
+
+    @classmethod
+    def from_day(cls, month: SixtyCycle, day: SixtyCycle) -> TwelveStar:
+        return cls.from_sixty_cycle(month, day)
+
+    @classmethod
+    def from_hour(cls, day: SixtyCycle, hour: SixtyCycle) -> TwelveStar:
+        return cls.from_sixty_cycle(day, hour)
 
     def next(self, n: int) -> TwelveStar:
         return TwelveStar(self.next_index(n))

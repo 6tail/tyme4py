@@ -13,6 +13,7 @@ from tyme4py.culture.star.ten import TenStar
 from tyme4py.culture.star.twelve import TwelveStar
 from tyme4py.eightchar import EightChar
 from tyme4py.enums import YinYang, HideHeavenStemType
+from tyme4py.unit import AbstractTraditionalYear
 
 if TYPE_CHECKING:
     from tyme4py.solar import SolarDay, SolarTime
@@ -455,26 +456,22 @@ class SixtyCycle(LoopTyme):
         return [earth_branch, earth_branch.next(1)]
 
 
-class SixtyCycleYear(AbstractTyme):
+class SixtyCycleYear(AbstractTraditionalYear):
     """
     干支年
     """
 
     def __init__(self, year: int):
-        if year < -1 or year > 9999:
-            raise ValueError(f'illegal sixty cycle year: {year}')
-        self._year = year
+        super().__init__(year)
+        SixtyCycleYear.validate(year)
+
+    @staticmethod
+    def validate(year: int) -> None:
+        AbstractCulture.validate_range(year, -1, 9999, 'sixty cycle year')
 
     @classmethod
     def from_year(cls, year: int) -> SixtyCycleYear:
         return cls(year)
-
-    def get_year(self) -> int:
-        """
-        年
-        :return: 干支年数字，范围为-1到9999
-        """
-        return self._year
 
     def get_name(self) -> str:
         """
@@ -484,34 +481,6 @@ class SixtyCycleYear(AbstractTyme):
 
     def next(self, n: int) -> SixtyCycleYear:
         return SixtyCycleYear(self._year + n)
-
-    def get_sixty_cycle(self) -> SixtyCycle:
-        """
-        干支
-        :return: 干支 SixtyCycle
-        """
-        return SixtyCycle(self._year - 4)
-
-    def get_twenty(self) -> Twenty:
-        """
-        运
-        :return: 运 Twenty
-        """
-        return Twenty(floor((self._year - 1864) / 20))
-
-    def get_nine_star(self) -> NineStar:
-        """
-        九星
-        :return: 九星 NineStar
-        """
-        return NineStar(63 + self.get_twenty().get_sixty().get_index() * 3 - self.get_sixty_cycle().get_index())
-
-    def get_jupiter_direction(self) -> Direction:
-        """
-        太岁方位
-        :return: 方位 Direction
-        """
-        return Direction([0, 7, 7, 2, 3, 3, 8, 1, 1, 6, 0, 0][self.get_sixty_cycle().get_earth_branch().get_index()])
 
     def get_first_month(self) -> SixtyCycleMonth:
         """
@@ -619,8 +588,7 @@ class SixtyCycleMonth(AbstractTyme):
         太岁方位
         :return: 方位 Direction
         """
-        n: int = [7, -1, 1, 3][self._month.get_earth_branch().next(-2).get_index() % 4]
-        return self._month.get_heaven_stem().get_direction() if n == -1 else Direction(n)
+        return Direction.month_jupiter(self._month)
 
 
 class SixtyCycleDay(AbstractTyme):
@@ -703,7 +671,7 @@ class SixtyCycleDay(AbstractTyme):
         黄道黑道十二神
         :return: 黄道黑道十二神 TwelveStar
         """
-        return TwelveStar(self._day.get_earth_branch().get_index() + (8 - self.get_month().get_earth_branch().get_index() % 6) * 2)
+        return TwelveStar.from_day(self.get_month(), self._day)
 
     def get_nine_star(self) -> NineStar:
         """
@@ -717,9 +685,7 @@ class SixtyCycleDay(AbstractTyme):
         太岁方位
         :return: 方位 Direction
         """
-        index: int = self._day.get_index()
-        from tyme4py.culture import Element
-        return Element(index // 12).get_direction() if index % 12 < 6 else self._month.get_sixty_cycle_year().get_jupiter_direction()
+        return Direction.day_jupiter(self._month.get_sixty_cycle_year().get_jupiter_direction(), self._day)
 
     def get_fetus_day(self) -> FetusDay:
         """
@@ -734,7 +700,7 @@ class SixtyCycleDay(AbstractTyme):
         :return: 二十八宿 TwentyEightStar
         """
         from tyme4py.culture.star.twentyeight import TwentyEightStar
-        return TwentyEightStar(10 + 8 * self._solar_day.get_week().get_index()).next(-7 * self._day.get_earth_branch().get_index())
+        return TwentyEightStar.from_day(self._day, self._solar_day.get_week())
 
     def get_gods(self) -> List[God]:
         """
@@ -797,7 +763,7 @@ class SixtyCycleHour(AbstractTyme):
 
         term: SolarTerm = solar_time.get_term()
         index: int = term.get_index() - 3
-        if index < 0 and term.get_julian_day().get_solar_time().is_after(SolarTerm.from_index(solar_year, 3).get_julian_day().get_solar_time()):
+        if index < 0 and term.get_julian_day().get_solar_time().is_after(spring_solar_time):
             index += 24
         d: SixtyCycle = lunar_day.get_sixty_cycle()
         if solar_time.get_hour() == 23:
@@ -879,7 +845,7 @@ class SixtyCycleHour(AbstractTyme):
         黄道黑道十二神
         :return: 黄道黑道十二神 TwelveStar
         """
-        return TwelveStar(self._hour.get_earth_branch().get_index() + (8 - self.get_day().get_earth_branch().get_index() % 6) * 2)
+        return TwelveStar.from_hour(self.get_day(), self._hour)
 
     def get_nine_star(self) -> NineStar:
         """

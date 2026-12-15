@@ -79,32 +79,22 @@ class LegalHoliday(AbstractTyme):
             return None
         index += n
         y: int = year
-        if n > 0:
-            while index >= size:
+        while index >= size or index < 0:
+            if index >= size:
                 index -= size
                 y += 1
-                data = []
-                reg = re.compile(f'{y:04}\\d{4}[0-1][0-8][+|-]\\d{2}')
-                matcher = reg.match(LegalHoliday.DATA)
-                while matcher:
-                    data.append(matcher[0])
-                    matcher = reg.match(LegalHoliday.DATA, matcher.end())
-
-                size = data.__len__()
-                if size < 1:
-                    return None
-        else:
-            while index < 0:
+            else:
                 y -= 1
-                data = []
-                reg = re.compile(f'{y:04}\\d{4}[0-1][0-8][+|-]\\d{2}')
-                matcher = reg.match(LegalHoliday.DATA)
-                while matcher:
-                    data.append(matcher[0])
-                    matcher = reg.match(LegalHoliday.DATA, matcher.end())
-                size = data.__len__()
-                if size < 1:
-                    return None
+            data = []
+            reg = re.compile(f'{y:04}' + '\\d{4}[0-1][0-8][+|-]\\d{2}')
+            matcher = reg.search(LegalHoliday.DATA)
+            while matcher:
+                data.append(matcher.group())
+                matcher = reg.search(LegalHoliday.DATA, matcher.end())
+            size = data.__len__()
+            if size < 1:
+                return None
+            if index < 0:
                 index += size
         d: str = data[index]
         return LegalHoliday(int(d[0: 4], 10), int(d[4: 6], 10), int(d[6: 8], 10), d)

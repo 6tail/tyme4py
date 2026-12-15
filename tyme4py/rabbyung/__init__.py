@@ -1,12 +1,14 @@
 # -*- coding:utf-8 -*-
 from __future__ import annotations
 
+import warnings
+
 from typing import TYPE_CHECKING, Union, List, Dict
 
-from tyme4py import AbstractTyme
-from tyme4py.culture import Element, Zodiac
-from tyme4py.lunar import LunarMonth
-from tyme4py.unit import MonthUnit, DayUnit
+from tyme4py import AbstractCulture
+from tyme4py.culture import Element, Zodiac, Week
+from tyme4py.lunar import LunarMonth, LunarDay
+from tyme4py.unit import AbstractTraditionalYear, AbstractLeapMonth, AbstractDay
 
 if TYPE_CHECKING:
     from tyme4py.sixtycycle import SixtyCycle
@@ -50,97 +52,69 @@ class RabByungElement(Element):
         return self.next(-2)
 
 
-class RabByungYear(AbstractTyme):
+class RabByungYear(AbstractTraditionalYear):
     """藏历年(公历1027年为藏历元年，第一饶迥火兔年）"""
 
-    def __init__(self, rab_byung_index: int, element_index: int, zodiac_index: int):
-        """
-        :param rab_byung_index: 饶迥(胜生周)序号，从0开始
-        :param element_index: 五行索引，从0开始
-        :param zodiac_index: 生肖索引，从0开始
-        """
-        if rab_byung_index < 0 or rab_byung_index > 150:
-            raise ValueError(f'illegal rab-byung index: {rab_byung_index}')
-        if element_index < 0 or element_index >= len(Element.NAMES):
-            raise ValueError(f'illegal element index: {element_index}')
-        if zodiac_index < 0 or zodiac_index > len(Zodiac.NAMES):
-            raise ValueError(f'illegal zodiac index: {zodiac_index}')
-        self._rab_byung_index = rab_byung_index
-        self._element_index = element_index
-        self._zodiac_index = zodiac_index
+    def __init__(self, year: int):
+        super().__init__(year)
+        RabByungYear.validate(year)
 
     @staticmethod
     def validate(year: int) -> None:
-        if year < 1027 or year > 9999:
-            raise ValueError(f'illegal rab-byung year: {year}')
+        AbstractCulture.validate_range(year, 1027, 9999, 'rab-byung year')
 
     @classmethod
     def from_sixty_cycle(cls, rab_byung_index: int, sixty_cycle: SixtyCycle) -> RabByungYear:
-        return cls(rab_byung_index, sixty_cycle.get_heaven_stem().get_element().get_index(), sixty_cycle.get_earth_branch().get_zodiac().get_index())
+        return cls(1024 + rab_byung_index * 60 + sixty_cycle.get_index())
 
     @classmethod
     def from_element_zodiac(cls, rab_byung_index: int, element: RabByungElement, zodiac: Zodiac) -> RabByungYear:
-        return cls(rab_byung_index, element.get_index(), zodiac.get_index())
+        from tyme4py.sixtycycle import SixtyCycle
+        return cls.from_sixty_cycle(rab_byung_index, SixtyCycle.from_index(6 * (element.get_index() * 2 + zodiac.get_index() % 2) - 5 * zodiac.get_index()))
 
     @classmethod
     def from_year(cls, year: int) -> RabByungYear:
-        from tyme4py.sixtycycle import SixtyCycle
-        cls.validate(year)
-        return cls.from_sixty_cycle((year - 1024) // 60, SixtyCycle.from_index(year - 4))
+        return cls(year)
 
     def get_rab_byung_index(self) -> int:
         """饶迥序号（从0开始）"""
-        return self._rab_byung_index
-
-    def get_sixty_cycle(self) -> SixtyCycle:
-        """干支"""
-        from tyme4py.sixtycycle import SixtyCycle
-        return SixtyCycle.from_index(6 * (self._element_index * 2 + self._zodiac_index % 2) - 5 * self._zodiac_index)
+        return (self._year - 1024) // 60
 
     def get_zodiac(self) -> Zodiac:
         """生肖"""
-        return Zodiac.from_index(self._zodiac_index)
+        return self.get_sixty_cycle().get_earth_branch().get_zodiac()
 
     def get_element(self) -> RabByungElement:
         """五行"""
-        return RabByungElement.from_index(self._element_index)
+        return RabByungElement.from_index(self.get_sixty_cycle().get_heaven_stem().get_element().get_index())
 
     def get_name(self) -> str:
         """完整名称"""
-        digits: List[str] = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九']
-        units: List[str] = ['', '十', '百']
-        n: int = self._rab_byung_index + 1
-        s: str = ''
-        pos: int = 0
-
-        while n > 0:
-            digit: int = n % 10
-            if digit > 0:
-                s = digits[digit] + units[pos] + s
-            elif s:
-                s = digits[digit] + s
-            n //= 10
-            pos += 1
-
-        if s.startswith('一十'):
-            s = s.replace('一十', '十', 1)
-        return f'第{s}饶迥{self.get_element()}{self.get_zodiac()}年'
+        n: int = self.get_rab_byung_index() + 1
+        d: str = '零一二三四五六七八九'
+        s: str = f'{d[n // 100]}百' if n > 99 else ''
+        n %= 100
+        if n == 0:
+            t: str = s
+        elif n < 10:
+            t = s + ('零' if s else '') + d[n]
+        else:
+            t = (s + ('一' if s else '')) if n < 20 else (s + d[n // 10])
+            t += '十'
+            if n % 10 > 0:
+                t += d[n % 10]
+        return f'第{t}饶迥{self.get_element()}{self.get_zodiac()}年'
 
     def next(self, n: int) -> RabByungYear:
-        return RabByungYear.from_year(self.get_year() + n)
-
-    def get_year(self) -> int:
-        """公历年份"""
-        return 1024 + self._rab_byung_index * 60 + self.get_sixty_cycle().get_index()
+        return RabByungYear.from_year(self._year + n)
 
     def get_leap_month(self) -> int:
         """闰月（闰月数字，1代表闰1月，0代表无闰月）"""
         y: int = 1
         m: int = 4
         t: int = 1
-        current_year: int = self.get_year()
 
-        while y < current_year:
+        while y < self._year:
             i: int = m + 31 + t
             y += 2
             m = i - 23
@@ -149,37 +123,32 @@ class RabByungYear(AbstractTyme):
                 m -= 12
             t = 1 - t
 
-        return m if y == current_year else 0
+        return m if y == self._year else 0
 
     def get_solar_year(self) -> SolarYear:
         """对应的公历年"""
         from tyme4py.solar import SolarYear
-        return SolarYear.from_year(self.get_year())
+        return SolarYear.from_year(self._year)
 
     def get_first_month(self) -> RabByungMonth:
         """首月"""
-        return RabByungMonth(self.get_year(), 1)
-
-    def get_month_count(self) -> int:
-        """月份数量"""
-        return 12 if self.get_leap_month() < 1 else 13
+        return RabByungMonth(self._year, 1)
 
     def get_months(self) -> List[RabByungMonth]:
         """所有月份列表"""
         months: List[RabByungMonth] = []
-        y: int = self.get_year()
         leap_month: int = self.get_leap_month()
         for i in range(1, 13):
-            months.append(RabByungMonth(y, i))
+            months.append(RabByungMonth(self._year, i))
             if i == leap_month:
-                months.append(RabByungMonth(y, -i))
+                months.append(RabByungMonth(self._year, -i))
         return months
 
     def __str__(self) -> str:
         return self.get_name()
 
 
-class RabByungMonth(MonthUnit):
+class RabByungMonth(AbstractLeapMonth):
     """藏历月，仅支持藏历1950年十二月至藏历2050年十二月"""
     ALIAS = ['神变月', '苦行月', '具香月', '萨嘎月', '作净月', '明净月', '具醉月', '具贤月', '天降月', '持众月', '庄严月', '满意月']
     DAYS: Dict[int, List[int]] = {}
@@ -234,21 +203,12 @@ class RabByungMonth(MonthUnit):
     def get_rab_byung_year(self) -> RabByungYear:
         return RabByungYear.from_year(self._year)
 
+    def get_abstract_year(self) -> AbstractTraditionalYear:
+        return self.get_rab_byung_year()
+
     def get_month_with_leap(self) -> int:
-        return -self._month if self._leap else self._month
-
-    def get_index_in_year(self) -> int:
-        index: int = self._month - 1
-        if self._leap:
-            index += 1
-        else:
-            leap_month: int = self.get_rab_byung_year().get_leap_month()
-            if 0 < leap_month < self._month:
-                index += 1
-        return index
-
-    def is_leap(self) -> bool:
-        return self._leap
+        warnings.warn('get_month_with_leap() is deprecated, please use get_month_value() instead.', DeprecationWarning)
+        return self.get_month_value()
 
     def get_name(self) -> str:
         return ('闰' if self._leap else '') + LunarMonth.NAMES[self._month - 1]
@@ -257,38 +217,17 @@ class RabByungMonth(MonthUnit):
         return ('闰' if self._leap else '') + self.ALIAS[self._month - 1]
 
     def next(self, n: int) -> RabByungMonth:
-        if n == 0:
-            return RabByungMonth.from_ym(self.get_year(), self.get_month_with_leap())
-        m: int = self.get_index_in_year() + 1 + n
-        y: RabByungYear = self.get_rab_byung_year()
-        if n > 0:
-            month_count: int = y.get_month_count()
-            while m > month_count:
-                m -= month_count
-                y = y.next(1)
-                month_count = y.get_month_count()
-        else:
-            while m <= 0:
-                y = y.next(-1)
-                m += y.get_month_count()
-
-        leap: bool = False
-        leap_month: int = y.get_leap_month()
-        if leap_month > 0:
-            if m == leap_month + 1:
-                leap = True
-            if m > leap_month:
-                m -= 1
-        return RabByungMonth(y.get_year(), -m if leap else m)
+        m: AbstractLeapMonth = super().next(n)
+        return RabByungMonth.from_ym(m.get_year(), m.get_month_value())
 
     def get_first_day(self) -> RabByungDay:
-        return RabByungDay(self._year, self.get_month_with_leap(), 1)
+        return RabByungDay(self._year, self.get_month_value(), 1)
 
     def get_days(self) -> List[RabByungDay]:
         days: List[RabByungDay] = []
         miss_days: List[int] = self.get_miss_days()
         leap_days: List[int] = self.get_leap_days()
-        m: int = self.get_month_with_leap()
+        m: int = self.get_month_value()
         for day in range(1, 31):
             if day in miss_days:
                 continue
@@ -309,13 +248,9 @@ class RabByungMonth(MonthUnit):
     def get_miss_days(self) -> List[int]:
         return [-d for d in self.get_special_days() if d < 0]
 
-    def __str__(self) -> str:
-        return f'{self.get_rab_byung_year()}{self.get_name()}'
 
-
-class RabByungDay(DayUnit):
+class RabByungDay(AbstractDay):
     """藏历日，仅支持藏历1950年十二月初一（公历1951年1月8日）至藏历2050年十二月三十（公历2051年2月11日）"""
-    NAMES: List[str] = ['初一', '初二', '初三', '初四', '初五', '初六', '初七', '初八', '初九', '初十', '十一', '十二', '十三', '十四', '十五', '十六', '十七', '十八', '十九', '二十', '廿一', '廿二', '廿三', '廿四', '廿五', '廿六', '廿七', '廿八', '廿九', '三十']
 
     def __init__(self, year: int, month: int, day: int):
         RabByungDay.validate(year, month, day)
@@ -359,7 +294,7 @@ class RabByungDay(DayUnit):
                     break
                 elif day > d + 1:
                     day -= 1
-        return RabByungDay(m.get_year(), m.get_month_with_leap(), day)
+        return RabByungDay(m.get_year(), m.get_month_value(), day)
 
     def get_rab_byung_month(self) -> RabByungMonth:
         return RabByungMonth.from_ym(self._year, self._month)
@@ -371,7 +306,10 @@ class RabByungDay(DayUnit):
         return -self._day if self._leap else self._day
 
     def get_name(self) -> str:
-        return ('闰' if self._leap else '') + self.NAMES[self._day - 1]
+        return ('闰' if self._leap else '') + LunarDay.NAMES[self._day - 1]
+
+    def get_week(self) -> Week:
+        return self.get_solar_day().get_week()
 
     def subtract(self, target: RabByungDay) -> int:
         return self.get_solar_day().subtract(target.get_solar_day())

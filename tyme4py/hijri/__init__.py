@@ -3,12 +3,14 @@ from __future__ import annotations
 
 from typing import List
 
+from tyme4py import AbstractCulture
+from tyme4py.culture import Week
 from tyme4py.jd import JulianDay
 from tyme4py.solar import SolarDay
-from tyme4py.unit import YearUnit, MonthUnit, DayUnit
+from tyme4py.unit import AbstractYear, AbstractMonth, AbstractDay
 
 
-class HijriYear(YearUnit):
+class HijriYear(AbstractYear):
     """回历年"""
     def __init__(self, year):
         HijriYear.validate(year)
@@ -16,8 +18,7 @@ class HijriYear(YearUnit):
 
     @staticmethod
     def validate(year):
-        if year < -640 or year > 9666:
-            raise ValueError(f'illegal hijri year: {year}')
+        AbstractCulture.validate_range(year, -640, 9666, 'hijri year')
 
     @classmethod
     def from_year(cls, year):
@@ -29,9 +30,6 @@ class HijriYear(YearUnit):
     def is_leap(self):
         i = (self._year - 1) % 30
         return i in (1, 4, 6, 9, 12, 15, 17, 20, 23, 25, 28)
-
-    def get_name(self):
-        return f'{self._year}年'
 
     def next(self, n):
         return HijriYear.from_year(self._year + n)
@@ -46,13 +44,12 @@ class HijriYear(YearUnit):
         return HijriMonth(self._year, 1)
 
 
-class HijriMonth(MonthUnit):
+class HijriMonth(AbstractMonth):
     NAMES: List[str] = ['穆哈兰姆月', '色法尔月', '赖比尔·敖外鲁月', '赖比尔·阿色尼月', '主马达·敖外鲁月', '主马达·阿色尼月', '赖哲卜月', '舍尔邦月', '赖买丹月', '闪瓦鲁月', '都尔喀尔德月', '都尔黑哲月']
 
     @staticmethod
     def validate(year, month):
-        if month < 1 or month > 12:
-            raise ValueError(f'illegal hijri month: {month}')
+        AbstractCulture.validate_range(month, 1, 12, 'hijri month')
         HijriYear.validate(year)
 
     def __init__(self, year, month):
@@ -66,6 +63,9 @@ class HijriMonth(MonthUnit):
     def get_hijri_year(self):
         return HijriYear(self._year)
 
+    def get_abstract_year(self) -> AbstractYear:
+        return self.get_hijri_year()
+
     def get_day_count(self):
         d = 29 if self._month % 2 == 0 else 30
         if self._month == 12 and self.get_hijri_year().is_leap():
@@ -77,9 +77,6 @@ class HijriMonth(MonthUnit):
 
     def get_name(self):
         return self.NAMES[self.get_index_in_year()]
-
-    def __str__(self):
-        return f'{self.get_hijri_year()}{self.get_name()}'
 
     def next(self, n):
         i: int = self._month - 1 + n
@@ -96,7 +93,7 @@ class HijriMonth(MonthUnit):
         return HijriDay(self._year, self._month, 1)
 
 
-class HijriDay(DayUnit):
+class HijriDay(AbstractDay):
     NAMES: List[str] = ['1日', '2日', '3日', '4日', '5日', '6日', '7日', '8日', '9日', '10日', '11日', '12日', '13日', '14日', '15日', '16日', '17日', '18日', '19日', '20日', '21日', '22日', '23日', '24日', '25日', '26日', '27日', '28日', '29日', '30日']
 
     @staticmethod
@@ -121,22 +118,12 @@ class HijriDay(DayUnit):
     def __str__(self):
         return f'{self.get_hijri_month()}{self.get_name()}'
 
+    def get_week(self) -> Week:
+        return self.get_julian_day().get_week()
+
     def next(self, n):
         return self.get_solar_day().next(n).get_hijri_day()
 
-    def is_before(self, target: HijriDay):
-        if self._year != target._year:
-            return self._year < target._year
-        if self._month != target._month:
-            return self._month < target._month
-        return self._day < target._day
-
-    def is_after(self, target: HijriDay):
-        if self._year != target._year:
-            return self._year > target._year
-        if self._month != target._month:
-            return self._month > target._month
-        return self._day > target._day
 
     def get_index_in_year(self):
         return self.subtract(HijriDay(self._year, 1, 1))

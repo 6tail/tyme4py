@@ -4,6 +4,8 @@ from tyme4py import AbstractTyme
 from tyme4py.culture import Week
 from typing import TYPE_CHECKING
 
+from tyme4py.unit import SecondUnit, _SecondUnit
+
 if TYPE_CHECKING:
     from tyme4py.solar import SolarDay, SolarTime
 
@@ -36,15 +38,17 @@ class JulianDay(AbstractTyme):
         :return:
         """
         d: float = day + ((second / 60 + minute) / 60 + hour) / 24
+        y: int = year
+        m: int = month
         n: int = 0
-        g: bool = year * 372 + month * 31 + int(d) >= 588829
-        if month <= 2:
-            month += 12
-            year -= 1
+        g: bool = y * 372 + m * 31 + int(d) >= 588829
+        if m <= 2:
+            m += 12
+            y -= 1
         if g:
-            n = int(year * 0.01)
+            n = int(y * 0.01)
             n = 2 - n + int(n * 0.25)
-        return cls(int(365.25 * (year + 4716)) + int(30.6001 * (month + 1)) + d + n - 1524.5)
+        return cls(int(365.25 * (y + 4716)) + int(30.6001 * (m + 1)) + d + n - 1524.5)
 
     def get_day(self) -> float:
         """
@@ -62,12 +66,19 @@ class JulianDay(AbstractTyme):
         """
         :return: 公历日
         """
-        return self.get_solar_time().get_solar_day()
+        u: SecondUnit = self._get_second_unit(False)
+        from tyme4py.solar import SolarDay
+        return SolarDay(u.get_year(), u.get_month(), u.get_day())
 
     def get_solar_time(self) -> SolarTime:
         """
         :return: 公历时刻
         """
+        u: SecondUnit = self._get_second_unit(True)
+        from tyme4py.solar import SolarTime
+        return SolarTime(u.get_year(), u.get_month(), u.get_day(), u.get_hour(), u.get_minute(), u.get_second()) if u.get_second() < 60 else SolarTime(u.get_year(), u.get_month(), u.get_day(), u.get_hour(), u.get_minute(), u.get_second() - 60).next(60)
+
+    def _get_second_unit(self, with_time: bool) -> SecondUnit:
         d: int = int(self._day + 0.5)
         f: float = self._day + 0.5 - d
         if d >= 2299161:
@@ -84,16 +95,19 @@ class JulianDay(AbstractTyme):
             y -= 1
         m -= 1
         y -= 4715
-        f *= 24
-        hour: int = int(f)
-        f -= hour
-        f *= 60
-        minute: int = int(f)
-        f -= minute
-        f *= 60
-        second: int = round(f)
-        from tyme4py.solar import SolarTime
-        return SolarTime(y, m, d, hour, minute, second) if second < 60 else SolarTime(y, m, d, hour, minute, second - 60).next(60)
+        hour: int = 0
+        minute: int = 0
+        second: int = 0
+        if with_time:
+            f *= 24
+            hour = int(f)
+            f -= hour
+            f *= 60
+            minute = int(f)
+            f -= minute
+            f *= 60
+            second = round(f)
+        return _SecondUnit(y, m, d, hour, minute, second)
 
     def get_week(self) -> Week:
         """

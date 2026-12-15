@@ -8,6 +8,8 @@ from tyme4py.culture import Land, Animal, Luck, Zone
 
 if TYPE_CHECKING:
     from tyme4py.culture.star.seven import SevenStar
+    from tyme4py.sixtycycle import SixtyCycle
+    from tyme4py.culture import Week
 
 
 class TwentyEightStar(LoopTyme):
@@ -25,6 +27,10 @@ class TwentyEightStar(LoopTyme):
     @classmethod
     def from_index(cls, index: int) -> TwentyEightStar:
         return cls(index)
+
+    @classmethod
+    def from_day(cls, day: SixtyCycle, week: Week) -> TwentyEightStar:
+        return cls(10 + 8 * week.get_index() - 7 * day.get_earth_branch().get_index())
 
     def next(self, n: int) -> TwentyEightStar:
         return TwentyEightStar(self.next_index(n))

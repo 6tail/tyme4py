@@ -520,6 +520,8 @@ class ShouXingUtil:
         1907360.704700, 29.53060000, 1936596.224900, 29.53060000, 1939135.675300, 29.53060000, 1947168.00)
     # 619-01-21开始16598个朔日修正表 d0=1947168
     __SB = ''
+    __QI_CACHE = {}
+    __SHUO_CACHE = {}
 
     @staticmethod
     def __decode(s: str) -> str:
@@ -602,7 +604,6 @@ class ShouXingUtil:
     @staticmethod
     def m_lon(t: float, n: int) -> float:
         ob = ShouXingUtil.__XL1
-        obl = len(ob[0])
         tn = 1
         v = 0
         t2 = t * t
@@ -620,11 +621,11 @@ class ShouXingUtil:
 
         n *= 6
         if n < 0:
-            n = obl
+            n = 2652
         for i in range(len(ob)):
             f = ob[i]
             size = len(f)
-            m = int(n * size / obl + 0.5)
+            m = int(n * size / 2652 + 0.5)
             if i > 0:
                 m += 6
             if m >= size:
@@ -724,13 +725,18 @@ class ShouXingUtil:
         return t + (w - n) / (7771.38 - 914 * sin(0.7848 + 8328.691425 * t + 0.0001523 * t2) - 179 * sin(2.543 + 15542.7543 * t) - 160 * sin(0.1874 + 7214.0629 * t))
 
     @staticmethod
-    def qi_high(w: float) -> float:
-        t = ShouXingUtil.sa_lon_t2(w) * 36525
+    def qi_shuo_high(is_qi: bool, w: float) -> float:
+        t = (ShouXingUtil.sa_lon_t2(w) if is_qi else ShouXingUtil.msa_lon_t2(w)) * 36525
         t = t - ShouXingUtil.dt_t(t) + ShouXingUtil.ONE_THIRD
         v = ((t + 0.5) % 1) * ShouXingUtil.SECOND_PER_DAY
-        if v < 1200 or v > ShouXingUtil.SECOND_PER_DAY - 1200:
-            t = ShouXingUtil.sa_lon_t(w) * 36525 - ShouXingUtil.dt_t(t) + ShouXingUtil.ONE_THIRD
+        n = 1200 if is_qi else 1800
+        if v < n or v > ShouXingUtil.SECOND_PER_DAY - n:
+            t = (ShouXingUtil.sa_lon_t(w) if is_qi else ShouXingUtil.msa_lon_t(w)) * 36525 - ShouXingUtil.dt_t(t) + ShouXingUtil.ONE_THIRD
         return t
+
+    @staticmethod
+    def qi_high(w: float) -> float:
+        return ShouXingUtil.qi_shuo_high(True, w)
 
     @staticmethod
     def qi_low(w: float) -> float:
@@ -738,92 +744,87 @@ class ShouXingUtil:
         t = (w - 4.895062166) / v
         t -= (53 * t * t + 334116 * cos(4.67 + 628.307585 * t) + 2061 * cos(2.678 + 628.3076 * t) * t) / v / 10000000
         n = 48950621.66 + 6283319653.318 * t + 53 * t * t + 334166 * cos(4.669257 + 628.307585 * t) + 3489 * cos(4.6261 + 1256.61517 * t) + 2060.6 * cos(2.67823 + 628.307585 * t) * t - 994 - 834 * sin(2.1824 - 33.75705 * t)
-        t -= (n / 10000000 - w) / 628.332 + (32 * (t + 1.8) * (t + 1.8) - 20) / ShouXingUtil.SECOND_PER_DAY / 36525
+        t -= (n / 10000000 - w) / 628.332 + ShouXingUtil.low(t)
         return t * 36525 + ShouXingUtil.ONE_THIRD
 
     @staticmethod
     def shuo_high(w: float) -> float:
-        t = ShouXingUtil.msa_lon_t2(w) * 36525
-        t = t - ShouXingUtil.dt_t(t) + ShouXingUtil.ONE_THIRD
-        v = ((t + 0.5) % 1) * ShouXingUtil.SECOND_PER_DAY
-        if v < 1800 or v > ShouXingUtil.SECOND_PER_DAY - 1800:
-            t = ShouXingUtil.msa_lon_t(w) * 36525 - ShouXingUtil.dt_t(t) + ShouXingUtil.ONE_THIRD
-        return t
+        return ShouXingUtil.qi_shuo_high(False, w)
 
     @staticmethod
     def shuo_low(w: float) -> float:
         v = 7771.37714500204
         t = (w + 1.08472) / v
-        t -= (-0.0000331 * t * t + 0.10976 * cos(0.785 + 8328.6914 * t) + 0.02224 * cos(0.187 + 7214.0629 * t) - 0.03342 * cos(4.669 + 628.3076 * t)) / v + (32 * (t + 1.8) * (t + 1.8) - 20) / ShouXingUtil.SECOND_PER_DAY / 36525
+        t -= (-0.0000331 * t * t + 0.10976 * cos(0.785 + 8328.6914 * t) + 0.02224 * cos(0.187 + 7214.0629 * t) - 0.03342 * cos(4.669 + 628.3076 * t)) / v + ShouXingUtil.low(t)
         return t * 36525 + ShouXingUtil.ONE_THIRD
+
+    @staticmethod
+    def low(t: float) -> float:
+        n = t + 1.8
+        return (32 * n * n - 20) / ShouXingUtil.SECOND_PER_DAY / 36525
+
+    @staticmethod
+    def qi_shuo(is_qi: bool, is_high: bool, jd: float, pc: int) -> float:
+        w = floor((jd + pc - 2451259) / 365.2422 * 24) * ShouXingUtil.PI / 12 if is_qi else floor((jd + pc - 2451551) / 29.5306) * ShouXingUtil.PI * 2
+        d = (ShouXingUtil.qi_high(w) if is_high else ShouXingUtil.qi_low(w)) if is_qi else (ShouXingUtil.shuo_high(w) if is_high else ShouXingUtil.shuo_low(w))
+        return floor(d + 0.5)
+
+    @staticmethod
+    def calc(is_qi: bool, jd: float, kb: tuple, pc: int, fkb: str) -> int:
+        size = len(kb)
+        d = 0
+        i = 0
+        j = jd + ShouXingUtil.J2000
+        f1 = kb[0] - pc
+        f2 = kb[size - 1] - pc
+        f3 = 2436935
+        if j < f1 or j >= f3:
+            d = ShouXingUtil.qi_shuo(is_qi, True, j, pc)
+        elif f1 <= j < f2:
+            for i in range(0, size, 2):
+                if j + pc < kb[i + 2]:
+                    break
+            d = floor(kb[i] + kb[i + 1] * floor((j + pc - kb[i]) / kb[i + 1]) + 0.5)
+            if not is_qi and d == 1683460:
+                d += 1
+            d -= ShouXingUtil.J2000
+        elif f2 <= j < f3:
+            d = ShouXingUtil.qi_shuo(is_qi, False, j, pc)
+            index = floor((j - f2) / 365.2422 * 24) if is_qi else floor((j - f2) / 29.5306)
+            n = fkb[index:index + 1]
+            if '1' == n:
+                d += 1
+            elif '2' == n:
+                d -= 1
+        return d
+
+    @staticmethod
+    def __cache_put(cache: dict, key: float, val: int) -> None:
+        cache[key] = val
+        if len(cache) > 13:
+            cache.pop(next(iter(cache)))
 
     @staticmethod
     def calc_shuo(jd: float) -> int:
         if len(ShouXingUtil.__SB) < 1:
             ShouXingUtil.__SB = ShouXingUtil.__decode('EqoFscDcrFpmEsF2DfFideFelFpFfFfFiaipqti1ksttikptikqckstekqttgkqttgkqteksttikptikq2fjstgjqttjkqttgkqtekstfkptikq2tijstgjiFkirFsAeACoFsiDaDiADc1AFbBfgdfikijFifegF1FhaikgFag1E2btaieeibggiffdeigFfqDfaiBkF1kEaikhkigeidhhdiegcFfakF1ggkidbiaedksaFffckekidhhdhdikcikiakicjF1deedFhFccgicdekgiFbiaikcfi1kbFibefgEgFdcFkFeFkdcfkF1kfkcickEiFkDacFiEfbiaejcFfffkhkdgkaiei1ehigikhdFikfckF1dhhdikcfgjikhfjicjicgiehdikcikggcifgiejF1jkieFhegikggcikFegiegkfjebhigikggcikdgkaFkijcfkcikfkcifikiggkaeeigefkcdfcfkhkdgkegieidhijcFfakhfgeidieidiegikhfkfckfcjbdehdikggikgkfkicjicjF1dbidikFiggcifgiejkiegkigcdiegfggcikdbgfgefjF1kfegikggcikdgFkeeijcfkcikfkekcikdgkabhkFikaffcfkhkdgkegbiaekfkiakicjhfgqdq2fkiakgkfkhfkfcjiekgFebicggbedF1jikejbbbiakgbgkacgiejkijjgigfiakggfggcibFifjefjF1kfekdgjcibFeFkijcfkfhkfkeaieigekgbhkfikidfcjeaibgekgdkiffiffkiakF1jhbakgdki1dj1ikfkicjicjieeFkgdkicggkighdF1jfgkgfgbdkicggfggkidFkiekgijkeigfiskiggfaidheigF1jekijcikickiggkidhhdbgcfkFikikhkigeidieFikggikhkffaffijhidhhakgdkhkijF1kiakF1kfheakgdkifiggkigicjiejkieedikgdfcggkigieeiejfgkgkigbgikicggkiaideeijkefjeijikhkiggkiaidheigcikaikffikijgkiahi1hhdikgjfifaakekighie1hiaikggikhkffakicjhiahaikggikhkijF1kfejfeFhidikggiffiggkigicjiekgieeigikggiffiggkidheigkgfjkeigiegikifiggkidhedeijcfkFikikhkiggkidhh1ehigcikaffkhkiggkidhh1hhigikekfiFkFikcidhh1hitcikggikhkfkicjicghiediaikggikhkijbjfejfeFhaikggifikiggkigiejkikgkgieeigikggiffiggkigieeigekijcijikggifikiggkideedeijkefkfckikhkiggkidhh1ehijcikaffkhkiggkidhh1hhigikhkikFikfckcidhh1hiaikgjikhfjicjicgiehdikcikggifikigiejfejkieFhegikggifikiggfghigkfjeijkhigikggifikiggkigieeijcijcikfksikifikiggkidehdeijcfdckikhkiggkhghh1ehijikifffffkhsFngErD1pAfBoDd1BlEtFqA2AqoEpDqElAEsEeB2BmADlDkqBtC1FnEpDqnEmFsFsAFnllBbFmDsDiCtDmAB2BmtCgpEplCpAEiBiEoFqFtEqsDcCnFtADnFlEgdkEgmEtEsCtDmADqFtAFrAtEcCqAE1BoFqC1F1DrFtBmFtAC2ACnFaoCgADcADcCcFfoFtDlAFgmFqBq2bpEoAEmkqnEeCtAE1bAEqgDfFfCrgEcBrACfAAABqAAB1AAClEnFeCtCgAADqDoBmtAAACbFiAAADsEtBqAB2FsDqpFqEmFsCeDtFlCeDtoEpClEqAAFrAFoCgFmFsFqEnAEcCqFeCtFtEnAEeFtAAEkFnErAABbFkADnAAeCtFeAfBoAEpFtAABtFqAApDcCGJ')
-        size = len(ShouXingUtil.__SHUO_KB)
-        d = 0
-        pc = 14
-        i = 0
-        jd += ShouXingUtil.J2000
-        f1 = ShouXingUtil.__SHUO_KB[0] - pc
-        f2 = ShouXingUtil.__SHUO_KB[size - 1] - pc
-        f3 = 2436935
-        if jd < f1 or jd >= f3:
-            d = floor(ShouXingUtil.shuo_high(floor((jd + pc - 2451551) / 29.5306) * ShouXingUtil.PI * 2) + 0.5)
-        elif f1 <= jd < f2:
-            for i in range(0, size, 2):
-                if jd + pc < ShouXingUtil.__SHUO_KB[i + 2]:
-                    break
-            d = ShouXingUtil.__SHUO_KB[i] + ShouXingUtil.__SHUO_KB[i + 1] * floor((jd + pc - ShouXingUtil.__SHUO_KB[i]) / ShouXingUtil.__SHUO_KB[i + 1])
-            d = floor(d + 0.5)
-            if d == 1683460:
-                d += 1
-            d -= ShouXingUtil.J2000
-        elif f2 <= jd < f3:
-            d = floor(ShouXingUtil.shuo_low(floor((jd + pc - 2451551) / 29.5306) * ShouXingUtil.PI * 2) + 0.5)
-            index = floor((jd - f2) / 29.5306)
-            n = ShouXingUtil.__SB[index:index + 1]
-            if '1' == n:
-                d += 1
-            elif '2' == n:
-                d -= 1
-        return d
+        v = ShouXingUtil.__SHUO_CACHE.get(jd)
+        if v is not None:
+            return v
+        v = ShouXingUtil.calc(False, jd, ShouXingUtil.__SHUO_KB, 14, ShouXingUtil.__SB)
+        ShouXingUtil.__cache_put(ShouXingUtil.__SHUO_CACHE, jd, v)
+        return v
 
     @staticmethod
     def calc_qi(jd: float) -> int:
         if len(ShouXingUtil.__QB) < 1:
             ShouXingUtil.__QB = ShouXingUtil.__decode('FrcFs22AFsckF2tsDtFqEtF1posFdFgiFseFtmelpsEfhkF2anmelpFlF1ikrotcnEqEq2FfqmcDsrFor22FgFrcgDscFs22FgEeFtE2sfFs22sCoEsaF2tsD1FpeE2eFsssEciFsFnmelpFcFhkF2tcnEqEpFgkrotcnEqrEtFermcDsrE222FgBmcmr22DaEfnaF222sD1FpeForeF2tssEfiFpEoeFssD1iFstEqFppDgFstcnEqEpFg11FscnEqrAoAF2ClAEsDmDtCtBaDlAFbAEpAAAAAD2FgBiBqoBbnBaBoAAAAAAAEgDqAdBqAFrBaBoACdAAf1AACgAAAeBbCamDgEifAE2AABa1C1BgFdiAAACoCeE1ADiEifDaAEqAAFe1AcFbcAAAAAF1iFaAAACpACmFmAAAAAAAACrDaAAADG0')
-        size = len(ShouXingUtil.__QI_KB)
-        d = 0
-        pc = 7
-        i = 0
-        jd += ShouXingUtil.J2000
-        f1 = ShouXingUtil.__QI_KB[0] - pc
-        f2 = ShouXingUtil.__QI_KB[size - 1] - pc
-        f3 = 2436935
-        if jd < f1 or jd >= f3:
-            # 2451259是1999.3.21，太阳视黄经为0，春分 定气计算
-            d = floor(ShouXingUtil.qi_high(floor((jd + pc - 2451259) / 365.2422 * 24) * ShouXingUtil.PI / 12) + 0.5)
-        elif f1 <= jd < f2:
-            for i in range(0, size, 2):
-                if jd + pc < ShouXingUtil.__QI_KB[i + 2]:
-                    break
-            d = ShouXingUtil.__QI_KB[i] + ShouXingUtil.__QI_KB[i + 1] * floor((jd + pc - ShouXingUtil.__QI_KB[i]) / ShouXingUtil.__QI_KB[i + 1])
-            d = floor(d + 0.5)
-            if d == 1683460:
-                d += 1
-            d -= ShouXingUtil.J2000
-        elif f2 <= jd < f3:
-            d = floor(ShouXingUtil.qi_low(floor((jd + pc - 2451259) / 365.2422 * 24) * ShouXingUtil.PI / 12) + 0.5)
-            # 找定气修正值
-            index = floor((jd - f2) / 365.2422 * 24)
-            n = ShouXingUtil.__QB[index:index + 1]
-            if '1' == n:
-                d += 1
-            elif '2' == n:
-                d -= 1
-        return d
+        v = ShouXingUtil.__QI_CACHE.get(jd)
+        if v is not None:
+            return v
+        v = ShouXingUtil.calc(True, jd, ShouXingUtil.__QI_KB, 7, ShouXingUtil.__QB)
+        ShouXingUtil.__cache_put(ShouXingUtil.__QI_CACHE, jd, v)
+        return v
 
     @staticmethod
     def qi_accurate(w: float) -> float:

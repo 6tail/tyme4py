@@ -10,6 +10,7 @@ from tyme4py.enums import EventType
 if TYPE_CHECKING:
     from tyme4py.solar import SolarMonth, SolarDay, SolarTerm
     from tyme4py.lunar import LunarMonth, LunarDay
+    from tyme4py.unit import MonthUnit
 
 
 class Event(AbstractCulture):
@@ -32,7 +33,7 @@ class Event(AbstractCulture):
 
     @classmethod
     def from_name(cls, name: str) -> Union[Event, None]:
-        pattern: re.Pattern[str] = re.compile(f'{EventManager.REGEX}{name}')
+        pattern: re.Pattern[str] = re.compile(EventManager.REGEX % re.escape(name))
         matcher: Union[re.Match[str], None] = pattern.search(EventManager.DATA)
         return cls(name, matcher.group(1)) if matcher else None
 
@@ -42,13 +43,14 @@ class Event(AbstractCulture):
     def get_value(self, index: int) -> int:
         return self._get_char_index(index) - 31
 
-    def get_month(self, year: int) -> List[int]:
+    def get_month(self, year: int) -> MonthUnit:
+        from tyme4py.unit import MonthUnitValue
         y: int = year
         m: int = self.get_value(2)
         if m > 12:
             m = 1
             y += 1
-        return [y, m]
+        return MonthUnitValue(y, m)
 
     def get_type(self) -> EventType:
         """事件类型"""
@@ -103,37 +105,31 @@ class Event(AbstractCulture):
         offset: int = self.get_value(5)
         return d if 0 == offset else d.next(offset)
 
-    def _get_solar_day_by_solar_day(self, year: int) -> Union[SolarDay, None]:
+    def _get_solar_day_by_day(self, year: int, is_lunar: bool) -> Union[SolarDay, None]:
+        from tyme4py.lunar import LunarMonth, LunarDay
         from tyme4py.solar import SolarMonth, SolarDay
-        month: List[int] = self.get_month(year)
-        y: int = month[0]
-        m: int = month[1]
+        month: MonthUnit = self.get_month(year)
+        y: int = month.get_year()
+        m: int = month.get_month()
         d: int = self.get_value(3)
         delay: int = self.get_value(4)
-        last_day: int = SolarMonth.from_ym(y, m).get_day_count()
+        last_day: int = LunarMonth.from_ym(y, m).get_day_count() if is_lunar else SolarMonth.from_ym(y, m).get_day_count()
         if d > last_day:
             if 0 == delay:
                 return None
             elif delay < 0:
-                return SolarDay.from_ymd(y, m, d + delay)
-            return SolarDay.from_ymd(y, m, last_day).next(delay)
-        return SolarDay.from_ymd(y, m, d)
+                day: int = d + delay
+                if 0 < day <= last_day:
+                    return LunarDay.from_ymd(y, m, day).get_solar_day() if is_lunar else SolarDay.from_ymd(y, m, day)
+                return None
+            return LunarDay.from_ymd(y, m, last_day).get_solar_day().next(delay) if is_lunar else SolarDay.from_ymd(y, m, last_day).next(delay)
+        return LunarDay.from_ymd(y, m, d).get_solar_day() if is_lunar else SolarDay.from_ymd(y, m, d)
+
+    def _get_solar_day_by_solar_day(self, year: int) -> Union[SolarDay, None]:
+        return self._get_solar_day_by_day(year, False)
 
     def _get_solar_day_by_lunar_day(self, year: int) -> Union[SolarDay, None]:
-        from tyme4py.lunar import LunarMonth, LunarDay
-        month: List[int] = self.get_month(year)
-        y: int = month[0]
-        m: int = month[1]
-        d: int = self.get_value(3)
-        delay: int = self.get_value(4)
-        last_day: int = LunarMonth.from_ym(y, m).get_day_count()
-        if d > last_day:
-            if 0 == delay:
-                return None
-            elif delay < 0:
-                return LunarDay.from_ymd(y, m, d + delay).get_solar_day()
-            return LunarDay.from_ymd(y, m, last_day).get_solar_day().next(delay)
-        return LunarDay.from_ymd(y, m, d).get_solar_day()
+        return self._get_solar_day_by_day(year, True)
 
     def _get_solar_day_by_week(self, year: int) -> Union[SolarDay, None]:
         from tyme4py.solar import SolarMonth, SolarDay
@@ -186,7 +182,7 @@ class Event(AbstractCulture):
     @classmethod
     def all(cls) -> List[Event]:
         l: List[Event] = []
-        pattern: re.Pattern[str] = re.compile(f'{EventManager.REGEX}(.[^@]+)')
+        pattern: re.Pattern[str] = re.compile(EventManager.REGEX % '[^@]+')
         matcher: Union[re.Match[str], None] = pattern.search(EventManager.DATA)
         while matcher:
             l.append(cls(matcher.group(2), matcher.group(1)))
@@ -327,7 +323,7 @@ class EventManager:
     """有效字符"""
     DATA: str = ''
     """全量事件数据"""
-    REGEX: str = '(@[0-9A-Za-z_]{8})'
+    REGEX: str = r'(@[0-9A-Za-z_]{8})(%s)(?=@|$)'
     """数据匹配的正则表达式"""
 
     @classmethod
@@ -336,7 +332,7 @@ class EventManager:
         删除事件
         :param name: 名称
         """
-        cls.DATA = re.sub(rf'{cls.REGEX}{name}', '', cls.DATA)
+        cls.DATA = re.sub(cls.REGEX % re.escape(name), lambda m: '', cls.DATA)
 
     @classmethod
     def _save_or_update(cls, name: str, data: str) -> None:
@@ -344,10 +340,10 @@ class EventManager:
         删除事件
         :param name: 名称
         """
-        pattern: re.Pattern[str] = re.compile(f'{cls.REGEX}{name}')
+        pattern: re.Pattern[str] = re.compile(cls.REGEX % re.escape(name))
         matcher: Union[re.Match[str], None] = pattern.search(cls.DATA)
         if matcher:
-            cls.DATA = re.sub(rf'{cls.REGEX}{name}', data, EventManager.DATA)
+            cls.DATA = pattern.sub(lambda m: data, EventManager.DATA)
         else:
             cls.DATA += data
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import Union, List
 
-__version__ = '1.5.1'
+__version__ = '1.5.2'
 
 
 class Culture(ABC):
@@ -41,6 +41,9 @@ class AbstractCulture(Culture):
 
     def __eq__(self, other: Culture) -> bool:
         return other and other.__str__() == self.__str__()
+
+    def __hash__(self) -> int:
+        return hash(self.__str__())
 
     @staticmethod
     def index_of(index: int, size: int) -> int:

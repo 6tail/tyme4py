@@ -25,3 +25,7 @@ class TestRabByungYear(unittest.TestCase):
 
     def test4(self):
         assert '第十六饶迥铁牛年' == RabByungYear.from_year(1961).get_name()
+
+    def test5(self):
+        assert '第一百五十饶迥土猪年' == RabByungYear.from_year(9999).get_name()
+        assert '第八十三饶迥铁猴年' == RabByungYear.from_year(6000).get_name()

@@ -168,3 +168,8 @@ class TestLunarMonth(unittest.TestCase):
 
     def test43(self):
         assert LunarDay(2018, 6, 26).get_sixty_cycle_day().get_month().__str__() == '庚申'
+
+    def test44(self):
+        assert LunarMonth.from_ym(2020, 4).get_month_value() == 4
+        assert LunarMonth.from_ym(2020, -4).get_month_value() == -4
+        assert LunarMonth.from_ym(2020, -4).get_month() == 4

@@ -43,3 +43,9 @@ class TestLegalHoliday(unittest.TestCase):
         d = LegalHoliday.from_ymd(2010, 10, 1)
         assert d is not None
         assert d.__str__() == '2010年10月1日 国庆节(休)'
+
+    def test6(self):
+        d = LegalHoliday.from_ymd(2020, 1, 24)
+        assert d is not None
+        assert d.next(40).__str__() == '2021年2月13日 春节(休)'
+        assert d.next(-40).__str__() == '2018年10月7日 国庆节(休)'

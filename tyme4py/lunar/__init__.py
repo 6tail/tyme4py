@@ -2,11 +2,12 @@
 from __future__ import annotations
 
 import warnings
-from math import floor, ceil
+from bisect import bisect_left
+from math import isnan
 from typing import TYPE_CHECKING, List, Union
 
-from tyme4py import LoopTyme
-from tyme4py.culture import Twenty, Direction, KitchenGodSteed, Week, Duty, Phase, God, Taboo, PhaseDay
+from tyme4py import LoopTyme, AbstractCulture
+from tyme4py.culture import Direction, KitchenGodSteed, Week, Duty, Phase, God, Taboo, PhaseDay
 from tyme4py.culture.star.twentyeight import TwentyEightStar
 from tyme4py.culture.fetus import FetusMonth, FetusDay
 from tyme4py.culture.ren import MinorRen
@@ -18,7 +19,7 @@ from tyme4py.eightchar.provider import EightCharProvider
 from tyme4py.eightchar.provider.impl import DefaultEightCharProvider
 from tyme4py.festival import LunarFestival
 from tyme4py.jd import JulianDay
-from tyme4py.unit import YearUnit, MonthUnit, WeekUnit, DayUnit, SecondUnit
+from tyme4py.unit import WeekUnit, AbstractTraditionalYear, AbstractLeapMonth, AbstractWeek, AbstractDay, SecondUnit
 from tyme4py.util import ShouXingUtil
 
 if TYPE_CHECKING:
@@ -26,7 +27,7 @@ if TYPE_CHECKING:
     from tyme4py.sixtycycle import SixtyCycle, SixtyCycleDay, SixtyCycleHour, ThreePillars
 
 
-class LunarYear(YearUnit):
+class LunarYear(AbstractTraditionalYear):
     """
     农历年
     依据国家标准《农历的编算和颁行》GB/T 33661-2017，农历年以正月初一开始，至除夕结束。
@@ -71,8 +72,7 @@ class LunarYear(YearUnit):
 
     @staticmethod
     def validate(year: int) -> None:
-        if year < -1 or year > 9999:
-            raise ValueError(f'illegal lunar year: {year}')
+        AbstractCulture.validate_range(year, -1, 9999, 'lunar year')
 
     def __init__(self, year: int):
         LunarYear._init()
@@ -94,13 +94,6 @@ class LunarYear(YearUnit):
             n += months[i].get_day_count()
         return n
 
-    def get_month_count(self) -> int:
-        """
-        当年的总月数
-        :return: 数字，有闰月为13，无闰月为12
-        """
-        return 12 if self.get_leap_month() < 1 else 13
-
     def get_name(self) -> str:
         """
         :return: 农历{六十甲子}年
@@ -117,37 +110,12 @@ class LunarYear(YearUnit):
         """
         if self._year == -1:
             return 11
-        for i in range(0, self._LEAP.__len__()):
-            if self._year in self._LEAP[i]:
+        for i in range(0, len(self._LEAP)):
+            l: List[int] = self._LEAP[i]
+            j: int = bisect_left(l, self._year)
+            if j < len(l) and l[j] == self._year:
                 return i + 1
         return 0
-
-    def get_sixty_cycle(self) -> SixtyCycle:
-        """
-        当年的干支
-        :return: 干支 SixtyCycle
-        """
-        from tyme4py.sixtycycle import SixtyCycle
-        return SixtyCycle(self._year - 4)
-
-    def get_twenty(self) -> Twenty:
-        """
-        :return: 运 Twenty
-        """
-        return Twenty(floor((self._year - 1864) / 20))
-
-    def get_nine_star(self) -> NineStar:
-        """
-        :return: 九星 NineStar
-        """
-        return NineStar(63 + self.get_twenty().get_sixty().get_index() * 3 - self.get_sixty_cycle().get_index())
-
-    def get_jupiter_direction(self) -> Direction:
-        """
-        太岁方位
-        :return: 方位 Direction
-        """
-        return Direction([0, 7, 7, 2, 3, 3, 8, 1, 1, 6, 0, 0][self.get_sixty_cycle().get_earth_branch().get_index()])
 
     def get_first_month(self) -> LunarMonth:
         """
@@ -200,12 +168,13 @@ class LunarSeason(LoopTyme):
         return LunarSeason(self.next_index(n))
 
 
-class LunarMonth(MonthUnit):
+class LunarMonth(AbstractLeapMonth):
     """
     农历月
     农历月以初一开始，大月30天，小月29天
     """
     NAMES: List[str] = ['正月', '二月', '三月', '四月', '五月', '六月', '七月', '八月', '九月', '十月', '十一月', '十二月']
+    _NEW_MOON_CACHE: List[Union[List[float], None]] = [None] * 10001
 
     @staticmethod
     def validate(year: int, month: int) -> None:
@@ -234,6 +203,18 @@ class LunarMonth(MonthUnit):
         return cls(year, month)
 
     def _get_new_moon(self):
+        index: int = self.get_index_in_year()
+        months: Union[List[float], None] = LunarMonth._NEW_MOON_CACHE[self._year + 1]
+        if months is None:
+            months = [float('nan')] * 13
+            LunarMonth._NEW_MOON_CACHE[self._year + 1] = months
+        v: float = months[index]
+        if isnan(v):
+            v = self._calc_new_moon(index)
+            months[index] = v
+        return v
+
+    def _calc_new_moon(self, index: int) -> float:
         from tyme4py.solar import SolarTerm
         # 冬至
         dong_zhi_jd: float = SolarTerm(self._year, 0).get_cursory_julian_day()
@@ -249,7 +230,7 @@ class LunarMonth(MonthUnit):
         elif LunarYear(self._year - 1).get_leap_month() > 10 and self._year != 239 and self._year != 240:
             offset = 3
         # 本月初一
-        return w + 29.5306 * (offset + self.get_index_in_year())
+        return w + 29.5306 * (offset + index)
 
     def get_lunar_year(self) -> LunarYear:
         """
@@ -258,12 +239,16 @@ class LunarMonth(MonthUnit):
         """
         return LunarYear.from_year(self._year)
 
+    def get_abstract_year(self) -> AbstractTraditionalYear:
+        return self.get_lunar_year()
+
     def get_month_with_leap(self) -> int:
         """
         月(支持闰月)
         :return: 月份数字，范围为1到12，闰月为负数，如闰7月返回-7
         """
-        return -self._month if self._leap else self._month
+        warnings.warn('get_month_with_leap() is deprecated, please use get_month_value() instead.', DeprecationWarning)
+        return self.get_month_value()
 
     def get_day_count(self) -> int:
         """
@@ -272,21 +257,6 @@ class LunarMonth(MonthUnit):
         """
         w: float = self._get_new_moon()
         return ~~(ShouXingUtil.calc_shuo(w + 29.5306) - ShouXingUtil.calc_shuo(w))
-
-    def get_index_in_year(self) -> int:
-        """
-        位于当年的月索引
-        :return: 数字，范围0到12，正月为0，依次类推，例如五月索引值为4，闰五月索引值为5
-        """
-        # 位于当年的索引
-        index: int = self._month - 1
-        if self._leap:
-            index += 1
-        else:
-            leap_month: int = LunarYear.from_year(self._year).get_leap_month()
-            if 0 < leap_month < self._month:
-                index += 1
-        return index
 
     def get_season(self) -> LunarSeason:
         """
@@ -302,21 +272,6 @@ class LunarMonth(MonthUnit):
         from tyme4py.jd import JulianDay
         return JulianDay.from_julian_day(JulianDay.J2000 + ShouXingUtil.calc_shuo(self._get_new_moon()))
 
-    def is_leap(self) -> bool:
-        """
-        是否闰月
-        :return: 布尔值，闰月返回true，非闰月返回false
-        """
-        return self._leap
-
-    def get_week_count(self, start: int) -> int:
-        """
-        当月有几周
-        :param start: 参数为起始星期，1234560分别代表星期一至星期天
-        :return: 数字
-        """
-        return ceil((self.index_of(self.get_first_julian_day().get_week().get_index() - start, 7) + self.get_day_count()) / 7)
-
     def get_name(self) -> str:
         """
         依据国家标准《农历的编算和颁行》GB/T 33661-2017中农历月的命名方法。
@@ -324,41 +279,16 @@ class LunarMonth(MonthUnit):
         """
         return ('闰' if self._leap else '') + self.NAMES[self._month - 1]
 
-    def __str__(self) -> str:
-        return f'{self.get_lunar_year()}{self.get_name()}'
-
     def next(self, n: int) -> LunarMonth:
-        if n == 0:
-            return LunarMonth.from_ym(self._year, self.get_month_with_leap())
-
-        m: int = self.get_index_in_year() + 1 + n
-        y: LunarYear = self.get_lunar_year()
-        if n > 0:
-            month_count: int = y.get_month_count()
-            while m > month_count:
-                m -= month_count
-                y = y.next(1)
-                month_count = y.get_month_count()
-        else:
-            while m <= 0:
-                y = y.next(-1)
-                m += y.get_month_count()
-
-        leap: bool = False
-        leap_month: int = y.get_leap_month()
-        if leap_month > 0:
-            if m == leap_month + 1:
-                leap = True
-            if m > leap_month:
-                m -= 1
-        return LunarMonth.from_ym(y.get_year(), -m if leap else m)
+        m: AbstractLeapMonth = super().next(n)
+        return LunarMonth.from_ym(m.get_year(), m.get_month_value())
 
     def get_days(self) -> List[LunarDay]:
         """
         本月的农历日列表
         :return: 农历日 LunarDay 的列表，从初一开始
         """
-        m: int = self.get_month_with_leap()
+        m: int = self.get_month_value()
         l: List[LunarDay] = []
         for i in range(1, self.get_day_count() + 1):
             l.append(LunarDay(self._year, m, i))
@@ -368,7 +298,7 @@ class LunarMonth(MonthUnit):
         """
         初一
         """
-        return LunarDay.from_ymd(self._year, self.get_month_with_leap(), 1)
+        return LunarDay.from_ymd(self._year, self.get_month_value(), 1)
 
     def get_weeks(self, start: int) -> List[LunarWeek]:
         """
@@ -376,7 +306,7 @@ class LunarMonth(MonthUnit):
         :param start: 参数为起始星期，1234560分别代表星期一至星期天
         :return: 农历周 LunarWeek 的列表
         """
-        m: int = self.get_month_with_leap()
+        m: int = self.get_month_value()
         l: List[LunarWeek] = []
         for i in range(0, self.get_week_count(start)):
             l.append(LunarWeek(self._year, m, i, start))
@@ -404,10 +334,7 @@ class LunarMonth(MonthUnit):
         太岁方位
         :return: 方位 Direction
         """
-        from tyme4py.sixtycycle import SixtyCycle
-        sixty_cycle: SixtyCycle = self.get_sixty_cycle()
-        n: int = [7, -1, 1, 3][sixty_cycle.get_earth_branch().next(-2).get_index() % 4]
-        return Direction(n) if n != -1 else sixty_cycle.get_heaven_stem().get_direction()
+        return Direction.month_jupiter(self.get_sixty_cycle())
 
     def get_fetus(self) -> Union[FetusMonth, None]:
         """
@@ -422,7 +349,7 @@ class LunarMonth(MonthUnit):
         return MinorRen((self._month - 1) % 6)
 
 
-class LunarWeek(WeekUnit):
+class LunarWeek(AbstractWeek):
     """
     农历周
     农历一个月最多有6个周，分别为：第一周、第二周、第三周、第四周、第五周、第六周。
@@ -455,30 +382,15 @@ class LunarWeek(WeekUnit):
         """
         return LunarMonth.from_ym(self._year, self._month)
 
+    def get_abstract_month(self) -> AbstractLeapMonth:
+        return self.get_lunar_month()
+
     def get_name(self) -> str:
         return self.NAMES[self._index]
 
-    def __str__(self) -> str:
-        return f'{self.get_lunar_month()}{self.get_name()}'
-
     def next(self, n: int) -> LunarWeek:
-        d: int = self._index + n
-        m: LunarMonth = self.get_lunar_month()
-        if n > 0:
-            week_count: int = m.get_week_count(self._start)
-            while d >= week_count:
-                d -= week_count
-                m = m.next(1)
-                if m.get_first_day().get_week().get_index() != self._start:
-                    d += 1
-                week_count = m.get_week_count(self._start)
-        else:
-            while d < 0:
-                if m.get_first_day().get_week().get_index() != self._start:
-                    d -= 1
-                m = m.next(-1)
-                d += m.get_week_count(self._start)
-        return LunarWeek(m.get_year(), m.get_month_with_leap(), d, self._start)
+        w: AbstractWeek = super().next(n)
+        return LunarWeek(w.get_year(), w.get_month(), w.get_index(), self._start)
 
     def get_first_day(self) -> LunarDay:
         """
@@ -503,8 +415,11 @@ class LunarWeek(WeekUnit):
     def __eq__(self, other: LunarWeek) -> bool:
         return other and other.get_first_day() == self.get_first_day()
 
+    def __hash__(self) -> int:
+        return hash(self.get_first_day())
 
-class LunarDay(DayUnit):
+
+class LunarDay(AbstractDay):
     """农历日"""
     NAMES: List[str] = ['初一', '初二', '初三', '初四', '初五', '初六', '初七', '初八', '初九', '初十', '十一', '十二', '十三', '十四', '十五', '十六', '十七', '十八', '十九', '二十', '廿一', '廿二', '廿三', '廿四', '廿五', '廿六', '廿七', '廿八', '廿九', '三十']
     """名称"""
@@ -548,35 +463,6 @@ class LunarDay(DayUnit):
     def next(self, n: int) -> LunarDay:
         return self.get_solar_day().next(n).get_lunar_day()
 
-    def is_before(self, target: LunarDay) -> bool:
-        """
-        是否在指定农历日之前
-        :param target: 农历日 LunarDay
-        :return: true/false
-        """
-        y: int = target.get_year()
-        if self._year != y:
-            return self._year < y
-        m: int = target.get_month()
-        if self._month != m:
-            t: int = abs(m)
-            return self._month == t or abs(self._month) < t
-        return self._day < target.get_day()
-
-    def is_after(self, target: LunarDay) -> bool:
-        """
-        是否在指定农历日之后
-        :param target: 农历日 LunarDay
-        :return:
-        """
-        y: int = target.get_year()
-        if self._year != y:
-            return self._year > y
-        m: int = target.get_month()
-        if self._month != m:
-            t: int = abs(self._month)
-            return t == m or t > abs(m)
-        return self._day > target.get_day()
 
     def get_week(self) -> Week:
         """
@@ -633,9 +519,7 @@ class LunarDay(DayUnit):
         太岁方位
         :return: 方位 Direction
         """
-        index: int = self.get_sixty_cycle().get_index()
-        from tyme4py.culture import Element
-        return Element(index // 12).get_direction() if index % 12 < 6 else self.get_lunar_month().get_lunar_year().get_jupiter_direction()
+        return Direction.day_jupiter(self.get_lunar_month().get_lunar_year().get_jupiter_direction(), self.get_sixty_cycle())
 
     def get_fetus_day(self) -> FetusDay:
         """
@@ -650,7 +534,7 @@ class LunarDay(DayUnit):
         """
         today = self.get_solar_day()
         m = self.get_lunar_month().next(1)
-        p = Phase.from_index(m.get_year(), m.get_month_with_leap(), 0)
+        p = Phase.from_index(m.get_year(), m.get_month_value(), 0)
         d = p.get_solar_day()
         while d.is_after(today):
             p = p.next(-1)
@@ -682,7 +566,7 @@ class LunarDay(DayUnit):
         """
         :return: 二十八宿 TwentyEightStar
         """
-        return TwentyEightStar(10 + 8 * self.get_week().get_index()).next(-7 * self.get_sixty_cycle().get_earth_branch().get_index())
+        return TwentyEightStar.from_day(self.get_sixty_cycle(), self.get_week())
 
     def get_festival(self) -> Union[LunarFestival, None]:
         """
@@ -795,47 +679,9 @@ class LunarHour(SecondUnit):
         if n == 0:
             return LunarHour(self._year, self._month, self._day, self._hour, self._minute, self._second)
         h: int = self._hour + n * 2
-        diff: int = -1 if h < 0 else 1
-        hour: int = abs(h)
-        days: int = int(hour / 24) * diff
-        hour = (hour % 24) * diff
-        if hour < 0:
-            hour += 24
-            days -= 1
-        d: LunarDay = self.get_lunar_day().next(days)
-        return LunarHour(d.get_year(), d.get_month(), d.get_day(), hour, self._minute, self._second)
+        d: LunarDay = self.get_lunar_day().next(h // 24)
+        return LunarHour(d.get_year(), d.get_month(), d.get_day(), h % 24, self._minute, self._second)
 
-    def is_before(self, target: LunarHour) -> bool:
-        """
-        是否在指定农历时辰之前
-        :param target: 农历时辰
-        :return: true/false
-        """
-        a_day: LunarDay = self.get_lunar_day()
-        b_day: LunarDay = target.get_lunar_day()
-        if a_day != b_day:
-            return a_day.is_before(b_day)
-        h = target.get_hour()
-        if self._hour != h:
-            return self._hour < h
-        m = target.get_minute()
-        return self._minute < m if self._minute != m else self._second < target.get_second()
-
-    def is_after(self, target: LunarHour) -> bool:
-        """
-        是否在指定农历时辰之后
-        :param target: 农历时辰
-        :return: true/false
-        """
-        a_day: LunarDay = self.get_lunar_day()
-        b_day: LunarDay = target.get_lunar_day()
-        if a_day != b_day:
-            return a_day.is_after(b_day)
-        h = target.get_hour()
-        if self._hour != h:
-            return self._hour > h
-        m = target.get_minute()
-        return self._minute > m if self._minute != m else self._second > target.get_second()
 
     def get_year_sixty_cycle(self) -> SixtyCycle:
         """
@@ -878,7 +724,7 @@ class LunarHour(SecondUnit):
         """
         :return: 黄道黑道十二神 TwelveStar
         """
-        return TwelveStar(self.get_sixty_cycle().get_earth_branch().get_index() + (8 - self.get_sixty_cycle_hour().get_day().get_earth_branch().get_index() % 6) * 2)
+        return TwelveStar.from_hour(self.get_sixty_cycle_hour().get_day(), self.get_sixty_cycle())
 
     def get_nine_star(self) -> NineStar:
         """

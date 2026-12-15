@@ -12,6 +12,7 @@ from tyme4py.unit import DayUnit
 if TYPE_CHECKING:
     from tyme4py.lunar import LunarDay
     from tyme4py.solar import SolarTerm, SolarDay
+    from tyme4py.unit import MonthUnit
 
 
 class AbstractFestival(AbstractTyme):
@@ -42,6 +43,14 @@ class AbstractFestival(AbstractTyme):
     def __str__(self) -> str:
         return f'{self._day} {self.get_name()}'
 
+    @staticmethod
+    def build_event(names: List[str], data: str, index: int) -> Union[Event, None]:
+        if index < 0 or index >= len(names):
+            return None
+        start: int = index * 8
+        return Event(names[index], '@' + data[start: start + 8])
+
+
 class LunarFestival(AbstractFestival):
     """
     农历传统节日--依据国家标准《农历的编算和颁行》GB/T 33661-2017
@@ -68,16 +77,15 @@ class LunarFestival(AbstractFestival):
         :param index: 索引
         :return:
         """
-        if index < 0 or index >= cls.NAMES.__len__():
-            return None
         from tyme4py.lunar import LunarDay
         from tyme4py.solar import SolarTerm
-        start: int = index * 8
-        e: Event = Event(LunarFestival.NAMES[index], '@' + LunarFestival.DATA[start: start + 8])
+        e: Event = AbstractFestival.build_event(cls.NAMES, LunarFestival.DATA, index)
+        if e is None:
+            return None
         t: EventType = e.get_type()
         if t == EventType.LUNAR_DAY:
-            m: List[int] = e.get_month(year)
-            d: LunarDay = LunarDay.from_ymd(m[0], m[1], e.get_value(3))
+            m: MonthUnit = e.get_month(year)
+            d: LunarDay = LunarDay.from_ymd(m.get_year(), m.get_month(), e.get_value(3))
             offset: int = e.get_value(5)
             return LunarFestival(index, e, d if offset == 0 else d.next(offset))
         elif t == EventType.TERM_DAY:
@@ -106,9 +114,9 @@ class LunarFestival(AbstractFestival):
                     if d.get_month() == e.get_value(2) and d.get_day() == e.get_value(3):
                       return LunarFestival(i, e, d)
                 else:
-                    m: List[int] = e.get_month(d.get_year())
+                    m: MonthUnit = e.get_month(d.get_year())
                     n: LunarDay = d.next(-offset)
-                    if n.get_year() == m[0] and n.get_month() == m[1] and n.get_day() == e.get_value(3):
+                    if n.get_year() == m.get_year() and n.get_month() == m.get_month() and n.get_day() == e.get_value(3):
                         return LunarFestival(i, e, d)
             elif t == EventType.TERM_DAY:
                 term: SolarTermDay = d.get_solar_day().get_term_day()
@@ -159,11 +167,8 @@ class SolarFestival(AbstractFestival):
         :param index: 索引
         :return:
         """
-        if index < 0 or index >= cls.NAMES.__len__():
-            return None
-        start: int = index * 8
-        e: Event = Event(SolarFestival.NAMES[index], '@' + SolarFestival.DATA[start: start + 8])
-        if year < e.get_start_year():
+        e: Event = AbstractFestival.build_event(cls.NAMES, SolarFestival.DATA, index)
+        if e is None or year < e.get_start_year():
             return None
         from tyme4py.solar import SolarDay
         return SolarFestival(index, e, SolarDay.from_ymd(year, e.get_value(2), e.get_value(3)))
