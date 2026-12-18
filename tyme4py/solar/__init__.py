@@ -763,8 +763,14 @@ class SolarTime(SecondUnit):
         :return: 节气 SolarTerm
         """
         term: SolarTerm = self.get_solar_day().get_term()
-        if self.is_before(term.get_julian_day().get_solar_time()):
-            term = term.next(-1)
+        precise: JulianDay = term.get_julian_day()
+        if self.is_before(precise.get_solar_time()):
+            return term.next(-1)
+        current: float = self.get_julian_day().get_day()
+        if current >= precise.get_day() + 14:
+            next_term: SolarTerm = term.next(1)
+            if current >= next_term.get_julian_day().get_day():
+                return next_term
         return term
 
     def get_phenology(self) -> Phenology:

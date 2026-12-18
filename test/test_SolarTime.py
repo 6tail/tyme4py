@@ -18,3 +18,8 @@ class TestSolarTime(unittest.TestCase):
         assert target.subtract(time) == -90000
         assert time.subtract(target) == 90000
         assert time.next(90000).__str__() == '2020年1月2日 01:00:00'
+
+    def test2(self):
+        time: SolarTime = SolarTime(1883, 10, 8, 23, 30, 0)
+        assert time.get_term().get_name() == '寒露'
+        assert time.get_lunar_hour().get_eight_char().get_month().get_name() == '壬戌'
