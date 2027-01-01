@@ -1,7 +1,7 @@
 # -*- coding:utf-8 -*-
 from __future__ import annotations
 
-from math import floor, ceil
+from math import floor
 from typing import TYPE_CHECKING, Union, List
 
 from tyme4py import LoopTyme, AbstractCulture, AbstractCultureDay
@@ -492,7 +492,9 @@ class SolarDay(AbstractDay):
         :param start: 起始星期，1234560分别代表星期一至星期天
         :return: 公历周
         """
-        return SolarWeek(self._year, self._month, ceil((self._day + SolarDay(self._year, self._month, 1).get_week().next(-start).get_index()) / 7.0) - 1, start)
+        first_day: SolarDay = SolarDay(self._year, self._month, 1)
+        offset: int = first_day.get_week().next(-start).get_index()
+        return SolarWeek(self._year, self._month, (self.subtract(first_day) + offset) // 7, start)
 
     def get_phenology_day(self) -> PhenologyDay:
         """
