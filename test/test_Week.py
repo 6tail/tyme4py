@@ -102,3 +102,10 @@ class TestWeek(unittest.TestCase):
         assert week.get_index_in_year() == 26
         week = week.next(1)
         assert week.__str__() == '2024年7月第二周'
+
+    def test23(self):
+        for day, index in [(4, 0), (15, 0), (18, 1), (31, 2)]:
+            date = SolarDay(1582, 10, day)
+            week = date.get_solar_week(1)
+            assert week.get_index() == index
+            assert date in week.get_days()
